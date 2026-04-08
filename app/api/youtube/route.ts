@@ -27,14 +27,29 @@ type YouTubePlaylistItem = {
 const CHANNEL_HANDLE = "RTOBeats";
 const CHANNEL_URL = `https://www.youtube.com/@${CHANNEL_HANDLE}`;
 const API_BASE = "https://www.googleapis.com/youtube/v3";
+const FALLBACK_THUMBNAIL = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg";
 
 const fallbackVideos: YouTubeVideo[] = [
   {
-    id: "fallback-1",
-    title: "Open @RTOBeats on YouTube",
-    thumbnail: "https://yt3.googleusercontent.com/7YXZsu7FAOyFEh8UNRvhw8WO6IRKElOtvqWBaqzIVmsipaVoV1rzhS-3Kw7B9GcZXSRlW5q-pg=s900-c-k-c0x00ffffff-no-rj",
-    publishedAt: new Date().toISOString(),
-    url: CHANNEL_URL,
+    id: "LJYKmAA4ADw",
+    title: "MPC X Beat Making \"Be Mine\"",
+    thumbnail: "https://i.ytimg.com/vi/LJYKmAA4ADw/hqdefault.jpg",
+    publishedAt: "2026-03-22T20:52:32+00:00",
+    url: "https://www.youtube.com/watch?v=LJYKmAA4ADw",
+  },
+  {
+    id: "MLf0D82ZgtE",
+    title: "Hip Hop In Ableton 8/24/25",
+    thumbnail: "https://i.ytimg.com/vi/MLf0D82ZgtE/hqdefault.jpg",
+    publishedAt: "2025-08-25T08:43:18+00:00",
+    url: "https://www.youtube.com/watch?v=MLf0D82ZgtE",
+  },
+  {
+    id: "-QcKch1-944",
+    title: "Working on this Sp404 Beat Tape",
+    thumbnail: "https://i.ytimg.com/vi/-QcKch1-944/hqdefault.jpg",
+    publishedAt: "2025-08-21T13:33:43+00:00",
+    url: "https://www.youtube.com/watch?v=-QcKch1-944",
   },
 ];
 
@@ -42,6 +57,24 @@ const CHANNEL_VIDEOS_URL = `${CHANNEL_URL}/videos`;
 
 function unescapeJsonValue(value: string) {
   return value.replace(/\\u0026/g, "&").replace(/\\\//g, "/");
+}
+
+function decodeHtmlEntities(value: string) {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
+function normalizeYoutubeThumbnail(url: string) {
+  if (!url) return FALLBACK_THUMBNAIL;
+  return url.replace(/^https:\/\/i\d+\.ytimg\.com\//, "https://i.ytimg.com/");
+}
+
+function isWatchVideoUrl(url: string) {
+  return /^https:\/\/www\.youtube\.com\/watch\?v=/.test(url);
 }
 
 async function fetchWithApiKey(apiKey: string): Promise<YouTubeVideo[]> {
@@ -87,13 +120,16 @@ async function fetchWithApiKey(apiKey: string): Promise<YouTubeVideo[]> {
 
       return {
         id: videoId,
-        title,
-        thumbnail,
+        title: decodeHtmlEntities(title),
+        thumbnail: normalizeYoutubeThumbnail(thumbnail),
         publishedAt,
         url: `https://www.youtube.com/watch?v=${videoId}`,
       };
     })
-    .filter(Boolean) as YouTubeVideo[];
+    .filter((video: YouTubeVideo | null): video is YouTubeVideo => {
+      if (video === null) return false;
+      return isWatchVideoUrl(video.url);
+    });
 }
 
 async function fetchFromRss(): Promise<YouTubeVideo[]> {
@@ -140,12 +176,12 @@ async function fetchFromRss(): Promise<YouTubeVideo[]> {
 
     return {
       id: id || title,
-      title,
-      thumbnail,
+      title: decodeHtmlEntities(title),
+      thumbnail: normalizeYoutubeThumbnail(thumbnail),
       publishedAt,
       url: id ? `https://www.youtube.com/watch?v=${id}` : CHANNEL_URL,
     };
-  });
+  }).filter((video) => isWatchVideoUrl(video.url));
 }
 
 export async function GET(req: NextRequest) {
