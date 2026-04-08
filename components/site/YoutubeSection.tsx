@@ -10,40 +10,34 @@ interface YoutubeVideo {
   url: string;
 }
 
-const fallback: YoutubeVideo[] = [
-  {
-    id: "fallback-1",
-    title: "RTO Beats YouTube Channel",
-    thumbnail: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
-    url: "https://www.youtube.com/@RTOBeats",
-  },
-  {
-    id: "fallback-2",
-    title: "Latest uploads from @RTOBeats",
-    thumbnail: "https://i.ytimg.com/vi/9bZkp7q19f0/hqdefault.jpg",
-    url: "https://www.youtube.com/@RTOBeats/videos",
-  },
-  {
-    id: "fallback-3",
-    title: "Watch more beats and content",
-    thumbnail: "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg",
-    url: "https://www.youtube.com/@RTOBeats",
-  },
-];
+const FALLBACK_THUMBNAIL = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg";
+
+const YOUTUBE_WATCH_URL = "https://www.youtube.com/watch?v=";
 
 export function YoutubeSection() {
-  const [videos, setVideos] = useState<YoutubeVideo[]>(fallback);
+  const [videos, setVideos] = useState<YoutubeVideo[]>([]);
 
   useEffect(() => {
     fetch("/api/youtube")
       .then((res) => res.json())
       .then((data) => {
-        if (data.videos?.length) {
-          setVideos(data.videos.slice(0, 3));
+        const normalizedVideos = Array.isArray(data?.videos)
+          ? data.videos
+              .filter((video: YoutubeVideo) => video?.id && video?.url?.startsWith(YOUTUBE_WATCH_URL))
+              .map((video: YoutubeVideo) => ({
+                ...video,
+                title: video.title || "Untitled video",
+                thumbnail: video.thumbnail || FALLBACK_THUMBNAIL,
+              }))
+              .slice(0, 3)
+          : [];
+
+        if (normalizedVideos.length) {
+          setVideos(normalizedVideos);
         }
       })
       .catch(() => {
-        // retain fallback silently
+        setVideos([]);
       });
   }, []);
 

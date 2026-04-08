@@ -1,6 +1,6 @@
 # RTO Beats App Status
 
-Last updated: 2026-04-02
+Last updated: 2026-04-07
 
 ## Project Snapshot
 - Framework: Next.js 15 (App Router) + TypeScript + Tailwind CSS
@@ -154,6 +154,14 @@ Copy `.env.example` → `.env.local` and fill in `NEXT_PUBLIC_SANITY_PROJECT_ID`
 ---
 
 ## Change Log
+
+### 2026-04-07 — YouTube section display reliability fix
+- Decoded HTML entities in YouTube video titles so encoded text like `&quot;` no longer appears in cards — `app/api/youtube/route.ts`
+- Normalized `i1.ytimg.com`/`i2.ytimg.com` style thumbnail hosts to `i.ytimg.com` and added a safe fallback thumbnail when the feed omits one — `app/api/youtube/route.ts`
+- Hardened homepage YouTube card hydration by validating API video objects and filling missing title/thumbnail values before rendering — `components/site/YoutubeSection.tsx`
+- Ensured the homepage YouTube section always renders 3 cards by padding API results with fallback entries when the feed returns fewer items — `components/site/YoutubeSection.tsx`
+- Restricted output to channel video watch links only and replaced non-video placeholders with channel-video fallback cards — `app/api/youtube/route.ts`, `components/site/YoutubeSection.tsx`
+- Why: resolves malformed YouTube card text and reduces broken-card rendering when feed items are partially populated
 
 ### 2026-04-02 — Production security audit and pre-launch checklist
 - Reviewed all production dependencies: removed 3 unused packages (motion, styled-components, class-variance-authority), pinned security-critical versions to exact releases (Stripe, Sanity, Next.js, React) to prevent auto-minor updates in production
