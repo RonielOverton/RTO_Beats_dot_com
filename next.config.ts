@@ -9,7 +9,7 @@ const contentSecurityPolicy = [
   "img-src 'self' data: blob: https:",
   "font-src 'self' data: https:",
   "connect-src 'self' https://api.stripe.com https://www.googleapis.com https://www.youtube.com https://yt3.googleusercontent.com https://i.ytimg.com https://cdn.sanity.io https://*.sanity.io",
-  "media-src 'self' https://cdn.sanity.io https://*.bcbits.com https://f4.bcbits.com",
+  "media-src 'self' blob: https://cdn.sanity.io https://*.bcbits.com https://f4.bcbits.com",
   "frame-src 'self' https://checkout.stripe.com https://bandcamp.com",
   "object-src 'none'",
   "base-uri 'self'",

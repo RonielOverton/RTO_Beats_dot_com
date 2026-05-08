@@ -1,6 +1,6 @@
 # RTO Beats App Status
 
-Last updated: 2026-04-07
+Last updated: 2026-05-07
 
 ## Project Snapshot
 - Framework: Next.js 15 (App Router) + TypeScript + Tailwind CSS
@@ -154,6 +154,12 @@ Copy `.env.example` → `.env.local` and fill in `NEXT_PUBLIC_SANITY_PROJECT_ID`
 ---
 
 ## Change Log
+
+### 2026-05-07 — Album track playback and visualizer reliability fix
+- Added a secure same-origin audio proxy endpoint to stream Sanity audio assets and preserve seek support without exposing arbitrary remote fetches — `app/api/audio/route.ts`
+- Updated album playback CSP to allow blob media URLs required by audio rendering internals — `next.config.ts`
+- Reworked album detail track player to use a native streaming audio element plus inline animated visualizer bars, with working play/pause, timestamps, volume, and autoplay-next — `components/site/albums/AlbumTrackPlayer.tsx`
+- Why: direct browser fetches to Sanity file URLs were blocked by CORS in the playback pipeline, causing tracks not to play and waveform rendering to fail
 
 ### 2026-04-07 — YouTube section display reliability fix
 - Decoded HTML entities in YouTube video titles so encoded text like `&quot;` no longer appears in cards — `app/api/youtube/route.ts`

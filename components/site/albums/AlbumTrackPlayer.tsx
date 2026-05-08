@@ -1,12 +1,6 @@
-﻿"use client";
+"use client";
 
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SanityTrack } from "@/sanity/lib/types";
 
 interface AlbumTrackPlayerProps {
@@ -20,128 +14,11 @@ function formatTime(seconds: number): string {
   return `${m}:${s}`;
 }
 
-// â”€â”€ Waveform handle exposed to parent â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-interface WaveformHandle {
-  play: () => void;
-  pause: () => void;
+function toAudioProxyUrl(url: string): string {
+  return `/api/audio?src=${encodeURIComponent(url)}`;
 }
 
-// â”€â”€ Inner waveform component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-interface TrackWaveformProps {
-  url: string;
-  volume: number;
-  autoPlay?: boolean;
-  onReady: (duration: number) => void;
-  onTimeUpdate: (time: number) => void;
-  onPlayChange: (playing: boolean) => void;
-  onFinish: () => void;
-}
-
-const TrackWaveform = forwardRef<WaveformHandle, TrackWaveformProps>(
-  function TrackWaveform(
-    { url, volume, autoPlay, onReady, onTimeUpdate, onPlayChange, onFinish },
-    ref,
-  ) {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const wsRef = useRef<import("wavesurfer.js").default | null>(null);
-    const [isLoading, setIsLoading] = useState(true);
-
-    // Stable callback refs so WaveSurfer event handlers always call the latest
-    // callbacks without recreating the instance on every re-render.
-    const onReadyRef = useRef(onReady);
-    const onTimeUpdateRef = useRef(onTimeUpdate);
-    const onPlayChangeRef = useRef(onPlayChange);
-    const onFinishRef = useRef(onFinish);
-    useEffect(() => { onReadyRef.current = onReady; }, [onReady]);
-    useEffect(() => { onTimeUpdateRef.current = onTimeUpdate; }, [onTimeUpdate]);
-    useEffect(() => { onPlayChangeRef.current = onPlayChange; }, [onPlayChange]);
-    useEffect(() => { onFinishRef.current = onFinish; }, [onFinish]);
-
-    // Expose play / pause imperatively so the parent can call them directly
-    // inside the user-gesture handler (no async boundary = AudioContext never blocked).
-    useImperativeHandle(ref, () => ({
-      play: () => { void wsRef.current?.play().catch(() => {}); },
-      pause: () => { wsRef.current?.pause(); },
-    }));
-
-    // Create one WaveSurfer instance per url. New track = new instance.
-    useEffect(() => {
-      if (!containerRef.current) return;
-      let destroyed = false;
-
-      void (async () => {
-        const WaveSurfer = (await import("wavesurfer.js")).default;
-        if (destroyed || !containerRef.current) return;
-
-        const ws = WaveSurfer.create({
-          container: containerRef.current,
-          url,
-          waveColor: "rgba(251,191,36,0.45)",
-          progressColor: "rgba(251,191,36,1)",
-          cursorColor: "rgba(6,182,212,0.9)",
-          cursorWidth: 2,
-          barWidth: 2,
-          barGap: 1,
-          barRadius: 4,
-          height: 56,
-          normalize: true,
-          interact: true,
-        });
-
-        ws.on("ready", (dur) => {
-          setIsLoading(false);
-          onReadyRef.current(dur);
-          if (autoPlay) void ws.play().catch(() => {});
-        });
-        ws.on("timeupdate", (t) => onTimeUpdateRef.current(t));
-        ws.on("play", () => onPlayChangeRef.current(true));
-        ws.on("pause", () => onPlayChangeRef.current(false));
-        ws.on("finish", () => {
-          onPlayChangeRef.current(false);
-          onFinishRef.current();
-        });
-
-        wsRef.current = ws;
-      })();
-
-      return () => {
-        destroyed = true;
-        wsRef.current?.destroy();
-        wsRef.current = null;
-      };
-      // url is the only real dep â€” a new url means a new track, new instance.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [url]);
-
-    // Sync volume without recreating the instance.
-    useEffect(() => {
-      wsRef.current?.setVolume(volume);
-    }, [volume]);
-
-    return (
-      <div className="relative min-h-[56px] w-full">
-        {isLoading && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <span
-              className="h-4 w-4 animate-spin rounded-full border border-amber-300/40 border-t-amber-300"
-              aria-hidden="true"
-            />
-          </div>
-        )}
-        <div
-          ref={containerRef}
-          className={
-            isLoading ? "opacity-0" : "opacity-100 transition-opacity duration-300"
-          }
-        />
-      </div>
-    );
-  },
-);
-
-// â”€â”€ Main tracklist player â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+const WAVEFORM_BARS = 120;
 
 export function AlbumTrackPlayer({ tracks }: AlbumTrackPlayerProps) {
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -149,47 +26,306 @@ export function AlbumTrackPlayer({ tracks }: AlbumTrackPlayerProps) {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.9);
+  const [waveformLoading, setWaveformLoading] = useState(false);
 
-  const waveRef = useRef<WaveformHandle | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const peaksRef = useRef<Float32Array | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const currentTimeRef = useRef(0);
+  const durationRef = useRef(0);
+  const isPlayingRef = useRef(false);
 
-  // Stable refs so finish handler and selectTrack always read the latest state.
+  const lastNonZeroVolumeRef = useRef(0.9);
   const activeKeyRef = useRef(activeKey);
-  useEffect(() => { activeKeyRef.current = activeKey; }, [activeKey]);
   const tracksRef = useRef(tracks);
+  const volumeRef = useRef(volume);
+
+  useEffect(() => { activeKeyRef.current = activeKey; }, [activeKey]);
   useEffect(() => { tracksRef.current = tracks; }, [tracks]);
+  useEffect(() => {
+    volumeRef.current = volume;
+    if (volume > 0) lastNonZeroVolumeRef.current = volume;
+  }, [volume]);
+  useEffect(() => { currentTimeRef.current = currentTime; }, [currentTime]);
+  useEffect(() => { durationRef.current = duration; }, [duration]);
+  useEffect(() => { isPlayingRef.current = isPlaying; }, [isPlaying]);
 
-  const selectTrack = (track: SanityTrack) => {
-    if (!track.audioUrl) return;
-    const key = track._key ?? track.title;
+  const drawCanvas = () => {
+    const canvas = canvasRef.current;
+    const peaks = peaksRef.current;
+    if (!canvas) return;
 
-    if (activeKeyRef.current === key) {
-      // Same track â€” toggle directly in the user gesture.
-      if (isPlaying) waveRef.current?.pause();
-      else waveRef.current?.play();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, w, h);
+
+    const progress = durationRef.current > 0
+      ? Math.max(0, Math.min(1, currentTimeRef.current / durationRef.current))
+      : 0;
+
+    if (!peaks || peaks.length === 0) {
+      ctx.fillStyle = "rgba(255,255,255,0.06)";
+      ctx.fillRect(0, Math.floor(h / 2) - 1, w, 2);
       return;
     }
 
-    // New track â€” reset state; new TrackWaveform mounts with autoPlay.
-    setIsPlaying(false);
-    setCurrentTime(0);
-    setDuration(0);
-    setActiveKey(key);
+    const barCount = peaks.length;
+      const barW = Math.max(1, Math.floor((w / barCount) * 0.22));
+    const gap = (w - barW * barCount) / Math.max(1, barCount - 1);
+    const maxBarH = h * 0.82;
+    const minBarH = Math.max(2 * dpr, 3);
+    const playedX = progress * w;
+
+    for (let i = 0; i < barCount; i++) {
+      const x = i * (barW + gap);
+      const barH = Math.max(minBarH, peaks[i] * maxBarH);
+      const y = (h - barH) / 2;
+
+      const played = x + barW < playedX;
+      const current = x <= playedX && x + barW >= playedX;
+
+      if (played) {
+        ctx.fillStyle = "rgba(251,191,36,0.90)";
+      } else if (current) {
+        ctx.fillStyle = "rgba(251,191,36,1)";
+      } else {
+        ctx.fillStyle = "rgba(255,255,255,0.18)";
+      }
+
+      ctx.beginPath();
+      const r = Math.min(barW / 2, 2 * dpr);
+      ctx.roundRect(x, y, barW, barH, r);
+      ctx.fill();
+    }
+
+    if (progress > 0 && progress < 1) {
+      ctx.fillStyle = "rgba(251,191,36,0.95)";
+      ctx.fillRect(Math.floor(playedX) - Math.max(1, dpr), 0, Math.max(1, Math.round(dpr * 1.5)), h);
+    }
   };
 
-  const handleFinish = () => {
-    const playable = tracksRef.current.filter((t) => t.audioUrl);
-    const idx = playable.findIndex(
-      (t) => (t._key ?? t.title) === activeKeyRef.current,
-    );
-    const next = playable[idx + 1];
-    if (next) {
+  const startRaf = () => {
+    const tick = () => {
+      drawCanvas();
+      if (isPlayingRef.current) {
+        rafRef.current = requestAnimationFrame(tick);
+      }
+    };
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(tick);
+  };
+
+  const stopRaf = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  };
+
+  const loadWaveform = async (url: string) => {
+    setWaveformLoading(true);
+    peaksRef.current = null;
+    drawCanvas();
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("fetch failed");
+      const arrayBuffer = await res.arrayBuffer();
+      const audioCtx = new AudioContext();
+      const buffer = await audioCtx.decodeAudioData(arrayBuffer);
+      await audioCtx.close();
+
+      const channelData = buffer.getChannelData(0);
+      const blockSize = Math.floor(channelData.length / WAVEFORM_BARS);
+      const peaks = new Float32Array(WAVEFORM_BARS);
+      let globalMax = 0;
+
+      for (let i = 0; i < WAVEFORM_BARS; i++) {
+        let peak = 0;
+        const start = i * blockSize;
+        for (let j = 0; j < blockSize; j++) {
+          const abs = Math.abs(channelData[start + j] ?? 0);
+          if (abs > peak) peak = abs;
+        }
+        peaks[i] = peak;
+        if (peak > globalMax) globalMax = peak;
+      }
+
+      if (globalMax > 0) {
+        for (let i = 0; i < WAVEFORM_BARS; i++) peaks[i] /= globalMax;
+      }
+
+      peaksRef.current = peaks;
+      drawCanvas();
+    } catch {
+      // silent
+    } finally {
+      setWaveformLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const handlePlay = () => {
+      setIsPlaying(true);
+      isPlayingRef.current = true;
+      startRaf();
+    };
+
+    const handlePause = () => {
+      setIsPlaying(false);
+      isPlayingRef.current = false;
+      stopRaf();
+      drawCanvas();
+    };
+
+    const handleTimeUpdate = () => {
+      const t = audio.currentTime || 0;
+      setCurrentTime(t);
+      currentTimeRef.current = t;
+    };
+
+    const handleMetadata = () => {
+      const d = Number.isFinite(audio.duration) ? audio.duration : 0;
+      setDuration(d);
+      durationRef.current = d;
+    };
+
+    const handleEnded = async () => {
+      const playable = tracksRef.current.filter((t) => t.audioUrl);
+      const idx = playable.findIndex(
+        (t) => (t._key ?? t.title) === activeKeyRef.current,
+      );
+      const next = playable[idx + 1];
+
+      if (!next?.audioUrl) {
+        setIsPlaying(false);
+        isPlayingRef.current = false;
+        setCurrentTime(0);
+        return;
+      }
+
+      const nextKey = next._key ?? next.title;
+      const nextUrl = toAudioProxyUrl(next.audioUrl);
+
+      setActiveKey(nextKey);
+      setCurrentTime(0);
+      currentTimeRef.current = 0;
+      setDuration(0);
+      durationRef.current = 0;
+
+      audio.src = nextUrl;
+      audio.currentTime = 0;
+      audio.volume = volumeRef.current;
+      void audio.play().catch(() => {});
+      void loadWaveform(nextUrl);
+    };
+
+    const handleError = () => {
+      setIsPlaying(false);
+      isPlayingRef.current = false;
       setCurrentTime(0);
       setDuration(0);
-      setActiveKey(next._key ?? next.title);
-    } else {
-      setIsPlaying(false);
-      setCurrentTime(0);
+      stopRaf();
+    };
+
+    audio.addEventListener("play", handlePlay);
+    audio.addEventListener("pause", handlePause);
+    audio.addEventListener("timeupdate", handleTimeUpdate);
+    audio.addEventListener("loadedmetadata", handleMetadata);
+    audio.addEventListener("durationchange", handleMetadata);
+    audio.addEventListener("ended", handleEnded);
+    audio.addEventListener("error", handleError);
+
+    return () => {
+      audio.removeEventListener("play", handlePlay);
+      audio.removeEventListener("pause", handlePause);
+      audio.removeEventListener("timeupdate", handleTimeUpdate);
+      audio.removeEventListener("loadedmetadata", handleMetadata);
+      audio.removeEventListener("durationchange", handleMetadata);
+      audio.removeEventListener("ended", handleEnded);
+      audio.removeEventListener("error", handleError);
+      stopRaf();
+    };
+  }, []);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.volume = volume;
+  }, [volume]);
+
+  useEffect(() => {
+    if (!isPlaying) drawCanvas();
+  }, [currentTime]);
+
+  const selectTrack = async (track: SanityTrack, playbackUrl: string | null) => {
+    if (!playbackUrl) return;
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const key = track._key ?? track.title;
+
+    if (activeKeyRef.current === key) {
+      if (audio.paused) {
+        void audio.play().catch(() => {});
+      } else {
+        audio.pause();
+      }
+      return;
     }
+
+    setActiveKey(key);
+    setCurrentTime(0);
+    currentTimeRef.current = 0;
+    setDuration(0);
+    durationRef.current = 0;
+
+    audio.src = playbackUrl;
+    audio.currentTime = 0;
+    audio.volume = volumeRef.current;
+    void audio.play().catch(() => {});
+    void loadWaveform(playbackUrl);
+  };
+
+  const seekFromWaveform = (event: React.MouseEvent<HTMLDivElement>) => {
+    const audio = audioRef.current;
+    const target = event.currentTarget;
+    const playableDuration = durationRef.current || audio?.duration || 0;
+
+    if (!audio || !Number.isFinite(playableDuration) || playableDuration <= 0) {
+      return;
+    }
+
+    const bounds = target.getBoundingClientRect();
+    if (bounds.width <= 0) return;
+
+    const offsetX = event.clientX - bounds.left;
+    const progress = Math.max(0, Math.min(1, offsetX / bounds.width));
+    const nextTime = playableDuration * progress;
+
+    audio.currentTime = nextTime;
+    currentTimeRef.current = nextTime;
+    setCurrentTime(nextTime);
+    drawCanvas();
+  };
+
+  const toggleMute = () => {
+    setVolume((prev) => {
+      if (prev <= 0.001) return Math.max(0.2, lastNonZeroVolumeRef.current);
+      return 0;
+    });
   };
 
   return (
@@ -207,8 +343,10 @@ export function AlbumTrackPlayer({ tracks }: AlbumTrackPlayerProps) {
       <ol className="divide-y divide-white/5">
         {tracks.map((track, index) => {
           const key = track._key ?? track.title;
+          const rawAudioUrl = track.audioUrl;
+          const playbackUrl = rawAudioUrl ? toAudioProxyUrl(rawAudioUrl) : null;
           const isActive = activeKey === key;
-          const hasAudio = Boolean(track.audioUrl);
+          const hasAudio = Boolean(playbackUrl);
 
           return (
             <li
@@ -217,7 +355,6 @@ export function AlbumTrackPlayer({ tracks }: AlbumTrackPlayerProps) {
                 isActive ? "bg-amber-200/5" : "hover:bg-white/5"
               }`}
             >
-              {/* Track row */}
               <div
                 role={hasAudio ? "button" : undefined}
                 tabIndex={hasAudio ? 0 : undefined}
@@ -226,36 +363,28 @@ export function AlbumTrackPlayer({ tracks }: AlbumTrackPlayerProps) {
                     ? `${isActive && isPlaying ? "Pause" : "Play"} ${track.title}`
                     : undefined
                 }
-                onClick={() => selectTrack(track)}
+                onClick={() => { void selectTrack(track, playbackUrl); }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    selectTrack(track);
+                    void selectTrack(track, playbackUrl);
                   }
                 }}
                 className="flex items-center justify-between gap-4 px-3 py-3.5"
               >
                 <div className="flex min-w-0 items-center gap-4">
-                  {/* Track number / play indicator */}
                   <span className="flex w-6 shrink-0 items-center justify-center">
-                    {isActive && isPlaying ? (
-                      <span className="flex items-end gap-[2px]" aria-hidden="true">
-                        {[0, 1, 2].map((i) => (
-                          <span
-                            key={i}
-                            className="media-wavebar media-wavebar-active w-[3px]"
-                            style={{ animationDelay: `${i * 120}ms` }}
-                          />
-                        ))}
-                      </span>
-                    ) : hasAudio ? (
-                      <span
-                        className="text-zinc-600 transition group-hover:text-amber-300"
-                        aria-hidden="true"
-                      >
-                        <svg className="h-3 w-3" viewBox="0 0 16 16" fill="currentColor">
-                          <path d="M3 2.5l10 5.5-10 5.5V2.5z" />
-                        </svg>
+                    {hasAudio ? (
+                      <span className="text-zinc-600 transition group-hover:text-amber-300" aria-hidden="true">
+                        {isActive && isPlaying ? (
+                          <svg className="h-3 w-3" viewBox="0 0 16 16" fill="currentColor">
+                            <path d="M4 2.5h3v11H4v-11zm5 0h3v11H9v-11z" />
+                          </svg>
+                        ) : (
+                          <svg className="h-3 w-3" viewBox="0 0 16 16" fill="currentColor">
+                            <path d="M3 2.5l10 5.5-10 5.5V2.5z" />
+                          </svg>
+                        )}
                       </span>
                     ) : (
                       <span className="text-right text-xs tabular-nums text-zinc-600">
@@ -263,85 +392,117 @@ export function AlbumTrackPlayer({ tracks }: AlbumTrackPlayerProps) {
                       </span>
                     )}
                   </span>
-
                   <div className="min-w-0">
-                    <p
-                      className={`truncate font-medium ${
-                        isActive ? "text-amber-100" : "text-zinc-100"
-                      }`}
-                    >
+                    <p className={`truncate font-medium ${isActive ? "text-amber-100" : "text-zinc-100"}`}>
                       {track.title}
                     </p>
                     {track.featuring && track.featuring.length > 0 && (
-                      <p className="text-xs text-zinc-500">
-                        ft. {track.featuring.join(", ")}
-                      </p>
+                      <p className="text-xs text-zinc-500">ft. {track.featuring.join(", ")}</p>
                     )}
                   </div>
                 </div>
-
                 <span className="shrink-0 text-xs tabular-nums text-zinc-500">
-                  {isActive && duration > 0
-                    ? formatTime(duration)
-                    : (track.duration ?? "")}
+                  {isActive && duration > 0 ? formatTime(duration) : (track.duration ?? "")}
                 </span>
               </div>
 
-              {/* Inline player â€” only rendered for the active track */}
-              {isActive && track.audioUrl && (
+              {isActive && playbackUrl && (
                 <div
                   className="space-y-3 px-3 pb-4"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {/* Waveform */}
-                  <TrackWaveform
-                    ref={waveRef}
-                    url={track.audioUrl}
-                    volume={volume}
-                    autoPlay
-                    onReady={(dur) => setDuration(dur)}
-                    onTimeUpdate={(t) => setCurrentTime(t)}
-                    onPlayChange={(playing) => setIsPlaying(playing)}
-                    onFinish={handleFinish}
-                  />
+                  <div
+                    className="relative h-16 w-full cursor-pointer overflow-hidden rounded-lg border border-white/10 bg-zinc-900/70"
+                    onClick={seekFromWaveform}
+                    role="slider"
+                    aria-label="Seek track position"
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(duration)}
+                    aria-valuenow={Math.round(currentTime)}
+                    aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
+                  >
+                    <canvas ref={canvasRef} className="h-full w-full" aria-label="Track waveform" />
+                    {waveformLoading && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                        <span className="text-[10px] uppercase tracking-widest text-zinc-600">Loading waveform</span>
+                      </div>
+                    )}
+                  </div>
 
-                  {/* Play / Pause + timestamps */}
                   <div className="flex items-center justify-between gap-3 text-[11px] text-zinc-400">
                     <span className="tabular-nums">{formatTime(currentTime)}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isPlaying) waveRef.current?.pause();
-                        else waveRef.current?.play();
-                      }}
-                      className="rounded-md border border-amber-200/35 bg-amber-200/10 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-100 transition hover:border-amber-100/60"
-                    >
-                      {isPlaying ? "Pause" : "Play"}
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => { const a = audioRef.current; if (a) void a.play().catch(() => {}); }}
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition ${
+                          isPlaying
+                            ? "border-white/15 bg-zinc-900/70 text-zinc-400 hover:border-white/30"
+                            : "border-amber-200/45 bg-amber-200/12 text-amber-100 hover:border-amber-100/70"
+                        }`}
+                        aria-label="Play"
+                      >
+                        <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                          <path d="M3 2.5l10 5.5-10 5.5V2.5z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { const a = audioRef.current; if (a) a.pause(); }}
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition ${
+                          isPlaying
+                            ? "border-amber-200/45 bg-amber-200/12 text-amber-100 hover:border-amber-100/70"
+                            : "border-white/15 bg-zinc-900/70 text-zinc-400 hover:border-white/30"
+                        }`}
+                        aria-label="Pause"
+                      >
+                        <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                          <path d="M4 2.5h3v11H4v-11zm5 0h3v11H9v-11z" />
+                        </svg>
+                      </button>
+                    </div>
                     <span className="tabular-nums">{formatTime(duration)}</span>
                   </div>
 
-                  {/* Volume */}
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <span className="min-w-14 text-[10px] uppercase tracking-[0.18em] text-zinc-500">
-                      Volume
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={volume}
-                      onChange={(e) => setVolume(Number(e.target.value))}
-                      aria-label="Volume"
-                      className="media-progress h-1.5 w-full cursor-pointer appearance-none rounded-full bg-zinc-800"
-                      style={{
-                        backgroundImage: `linear-gradient(90deg, rgba(34,211,238,0.95) ${volume * 100}%, rgba(39,39,42,0.95) ${volume * 100}%)`,
-                      }}
-                    />
-                    <span className="w-8 text-right tabular-nums text-zinc-400">
-                      {Math.round(volume * 100)}
-                    </span>
+                  <div className="flex justify-end">
+                    <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-zinc-900/90 px-2 py-1.5 shadow-lg shadow-black/25">
+                      <button
+                        type="button"
+                        onClick={toggleMute}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full text-zinc-300 transition hover:bg-white/10 hover:text-amber-200"
+                        aria-label={volume <= 0.001 ? "Unmute" : "Mute"}
+                      >
+                        {volume <= 0.001 ? (
+                          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M11 5 6 9H3v6h3l5 4V5zM22 9l-6 6M16 9l6 6" />
+                          </svg>
+                        ) : volume < 0.5 ? (
+                          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M11 5 6 9H3v6h3l5 4V5zM15.5 12c0-1.2-.5-2.3-1.4-3.1" />
+                          </svg>
+                        ) : (
+                          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M11 5 6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />
+                          </svg>
+                        )}
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={volume}
+                        onChange={(e) => setVolume(Number(e.target.value))}
+                        aria-label="Volume"
+                        className="media-progress h-1.5 w-24 cursor-pointer appearance-none rounded-full bg-zinc-800 md:w-32"
+                        style={{
+                          backgroundImage: `linear-gradient(90deg, rgba(251,191,36,0.98) ${volume * 100}%, rgba(39,39,42,0.95) ${volume * 100}%)`,
+                        }}
+                      />
+                      <span className="w-9 text-right text-[10px] tabular-nums text-zinc-400">
+                        {Math.round(volume * 100)}
+                      </span>
+                    </div>
                   </div>
                 </div>
               )}
@@ -349,7 +510,14 @@ export function AlbumTrackPlayer({ tracks }: AlbumTrackPlayerProps) {
           );
         })}
       </ol>
+
+      <audio
+        ref={audioRef}
+        preload="metadata"
+        crossOrigin="anonymous"
+        className="hidden"
+        aria-hidden="true"
+      />
     </section>
   );
 }
-

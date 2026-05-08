@@ -4,9 +4,9 @@ export const siteConfig: SiteConfig = {
   siteName: "RTO Beats",
   artistName: "RTO",
   siteUrl: "https://rtobeats.com",
-  location: "Nairobi, Kenya",
+  location: "",
   bio: "RTO is a hip hop producer blending boom bap grit, cinematic textures, and modern low-end design for artists, sync, and creators worldwide.",
-  heroHeadline: "Cinematic hip hop production for artists with vision.",
+  heroHeadline: "RTO BEATS",
   heroSubheadline:
     "Discover albums, exclusive beats, plugins, and digital tools built to push your sound forward.",
   ctaPrimary: {
